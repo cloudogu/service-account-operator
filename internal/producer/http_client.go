@@ -168,7 +168,7 @@ func (c *HttpClient) Ready(ctx context.Context) error {
 		return fmt.Errorf("producer %q rejected the request with 401 — check the API key in the auth secret", c.endpoint)
 	}
 
-	if resp.StatusCode >= 500 {
+	if resp.StatusCode >= 400 {
 		return fmt.Errorf("endpoint %q is not ready (status %s)", c.endpoint, resp.Status)
 	}
 

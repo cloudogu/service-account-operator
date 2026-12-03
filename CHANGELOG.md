@@ -8,6 +8,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - Annotation `k8s.cloudogu.com/deletion-policy=keep-service-account` on SAREs prevents deletion of the service-account in the producer.
 
+### Fixed
+- A bug where a producer API returned a >=400 HTTP error code but the ServiceAccountProducer-CR was still ready.
+
 ## [v1.1.0] - 2026-11-04
 ### Added
 - `manager.extraEnv` in values.yaml to allow setting extra environment variables for the manager container
