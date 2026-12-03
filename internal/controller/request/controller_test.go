@@ -1173,7 +1173,7 @@ func TestController_reconcileDelete(t *testing.T) {
 				sare: func() *serviceaccountv2.ServiceAccountRequest {
 					sare := testSare.DeepCopy()
 					sare.Annotations = map[string]string{
-						deletionPolicyAnnotationKey: deletionPolicyKeepServiceAccountValue,
+						serviceaccountv2.DeletionPolicyAnnotationKey: serviceaccountv2.DeletionPolicyKeepServiceAccountValue,
 					}
 					return sare
 				}(),
