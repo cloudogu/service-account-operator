@@ -31,11 +31,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 )
 
-const (
-	finalizer                             = "k8s.cloudogu.com/service-account-request-finalizer"
-	deletionPolicyAnnotationKey           = "k8s.cloudogu.com/deletion-policy"
-	deletionPolicyKeepServiceAccountValue = "keep-service-account"
-)
+const finalizer = "k8s.cloudogu.com/service-account-request-finalizer"
 
 // Controller reconciles ServiceAccountRequest resources.
 type Controller struct {
@@ -351,13 +347,13 @@ func (c *Controller) reconcileDelete(ctx context.Context, sare *serviceaccountv2
 
 	// this is set by the backup-operator to avoid deleting service accounts during restores
 	// see: docs/development/deletion-policy_en.md
-	if sare.Annotations[deletionPolicyAnnotationKey] == deletionPolicyKeepServiceAccountValue {
-		logf.FromContext(ctx).Info("deletion policy is set to keep service account, dropping finalizer", "serviceAccountRequest", sare.Name)
+	if sare.Annotations[serviceaccountv2.DeletionPolicyAnnotationKey] == serviceaccountv2.DeletionPolicyKeepServiceAccountValue {
+		logf.FromContext(ctx).Info("deletion policy is set to keep service account, deleting secret and dropping finalizer", "serviceAccountRequest", sare.Name)
 
 		// delete secret to rotate when the ServiceAccountRequest is recreated
 		err := c.secretManager.Delete(ctx, sare)
 		if err != nil {
-			return fmt.Errorf("failed to delete secret for service account request %q with %s=%s: %w", sare.Name, deletionPolicyAnnotationKey, deletionPolicyKeepServiceAccountValue, err)
+			return fmt.Errorf("failed to delete secret for service account request %q with %s=%s: %w", sare.Name, serviceaccountv2.DeletionPolicyAnnotationKey, serviceaccountv2.DeletionPolicyKeepServiceAccountValue, err)
 		}
 
 		return c.removeFinalizer(ctx, sare)
