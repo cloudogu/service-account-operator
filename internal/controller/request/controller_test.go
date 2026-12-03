@@ -52,7 +52,7 @@ func newTestScheme(t *testing.T) *runtime.Scheme {
 }
 
 func reconcileRequest(name, namespace string) ctrl.Request {
-	return ctrl.Request{NamespacedName: types.NamespacedName{Namespace: namespace, Name: name}}
+	return ctrl.Request{Namespace: namespace, Name: name}
 }
 
 func findCondition(conditions []metav1.Condition, condType string) *metav1.Condition {
@@ -1131,12 +1131,13 @@ func TestController_reconcileDelete(t *testing.T) {
 		producerClientFactory func(t *testing.T, sapr *serviceaccountv2.ServiceAccountProducer) producerClientFactory
 		operatorConfig        *config.OperatorConfig
 		eventRecorder         func(t *testing.T) events.EventRecorder
+		secretManager         func(t *testing.T) secretManager
 	}
 	type args struct {
 		sare *serviceaccountv2.ServiceAccountRequest
 	}
 
-	testSare := &serviceaccountv2.ServiceAccountRequest{ObjectMeta: metav1.ObjectMeta{Namespace: testNamespace, Name: testReqName, DeletionTimestamp: new(metav1.NewTime(time.Now())), Finalizers: []string{"k8s.cloudogu.com/service-account-request-finalizer"}}, Spec: serviceaccountv2.ServiceAccountRequestSpec{Producer: testPrName, Consumer: testConsumer}}
+	testSare := &serviceaccountv2.ServiceAccountRequest{Namespace: testNamespace, Name: testReqName, DeletionTimestamp: new(metav1.NewTime(time.Now())), Finalizers: []string{"k8s.cloudogu.com/service-account-request-finalizer"}, Spec: serviceaccountv2.ServiceAccountRequestSpec{Producer: testPrName, Consumer: testConsumer}}
 
 	tests := []struct {
 		name    string
@@ -1167,6 +1168,31 @@ func TestController_reconcileDelete(t *testing.T) {
 			wantErr: assert.NoError,
 		},
 		{
+			name: "should delete secret and remove finalizer if k8s.cloudogu.com/deletion-policy=keep-service-account annotation is present",
+			args: args{
+				sare: func() *serviceaccountv2.ServiceAccountRequest {
+					sare := testSare.DeepCopy()
+					sare.Annotations = map[string]string{
+						serviceaccountv2.DeletionPolicyAnnotationKey: serviceaccountv2.DeletionPolicyKeepServiceAccountValue,
+					}
+					return sare
+				}(),
+			},
+			fields: fields{
+				client: func(t *testing.T) (client.Client, *serviceaccountv2.ServiceAccountProducer) {
+					sClient := newMockK8sClient(t)
+					expectClientEmptyFinalizerSare(t, sClient, nil)
+					return sClient, nil
+				},
+				secretManager: func(t *testing.T) secretManager {
+					m := newMockSecretManager(t)
+					m.EXPECT().Delete(t.Context(), mock.Anything).Return(nil)
+					return m
+				},
+			},
+			wantErr: assert.NoError,
+		},
+		{
 			name: "should return nil on successful deletion",
 			args: args{
 				sare: testSare,
@@ -1175,7 +1201,7 @@ func TestController_reconcileDelete(t *testing.T) {
 				client: func(t *testing.T) (client.Client, *serviceaccountv2.ServiceAccountProducer) {
 					sClient := newMockK8sClient(t)
 
-					testSapr := &serviceaccountv2.ServiceAccountProducer{ObjectMeta: metav1.ObjectMeta{Namespace: testNamespace, Name: testPrName}}
+					testSapr := &serviceaccountv2.ServiceAccountProducer{Namespace: testNamespace, Name: testPrName}
 					expectClientGetProducer(sClient, testSapr, nil)
 					expectClientEmptyFinalizerSare(t, sClient, nil)
 					expectClientPatchStatus(t, sClient, nil)
@@ -1240,7 +1266,7 @@ func TestController_reconcileDelete(t *testing.T) {
 					return sClient, nil
 				},
 			},
-			wantErr: func(t assert.TestingT, err error, i ...interface{}) bool {
+			wantErr: func(t assert.TestingT, err error, i ...any) bool {
 				return assert.ErrorContains(t, err, "failed to remove finalizer from service account request \"grafana\":")
 			},
 		},
@@ -1257,7 +1283,7 @@ func TestController_reconcileDelete(t *testing.T) {
 					return sClient, nil
 				},
 			},
-			wantErr: func(t assert.TestingT, err error, i ...interface{}) bool {
+			wantErr: func(t assert.TestingT, err error, i ...any) bool {
 				return assert.ErrorContains(t, err, "failed to get producer \"prometheus\":")
 			},
 		},
@@ -1269,7 +1295,7 @@ func TestController_reconcileDelete(t *testing.T) {
 			fields: fields{
 				client: func(t *testing.T) (client.Client, *serviceaccountv2.ServiceAccountProducer) {
 					sClient := newMockK8sClient(t)
-					testSapr := &serviceaccountv2.ServiceAccountProducer{ObjectMeta: metav1.ObjectMeta{Namespace: testNamespace, Name: testPrName}}
+					testSapr := &serviceaccountv2.ServiceAccountProducer{Namespace: testNamespace, Name: testPrName}
 					expectClientGetProducer(sClient, testSapr, nil)
 					expectClientErrorStatusSare(t, sClient)
 					return sClient, testSapr
@@ -1278,7 +1304,7 @@ func TestController_reconcileDelete(t *testing.T) {
 					return mockProducerFactory(t, sapr, false, nil, nil, assert.AnError)
 				},
 			},
-			wantErr: func(t assert.TestingT, err error, i ...interface{}) bool {
+			wantErr: func(t assert.TestingT, err error, i ...any) bool {
 				return assert.ErrorContains(t, err, "failed to build service account client for producer \"prometheus\":")
 			},
 		},
@@ -1290,7 +1316,7 @@ func TestController_reconcileDelete(t *testing.T) {
 			fields: fields{
 				client: func(t *testing.T) (client.Client, *serviceaccountv2.ServiceAccountProducer) {
 					sClient := newMockK8sClient(t)
-					testSapr := &serviceaccountv2.ServiceAccountProducer{ObjectMeta: metav1.ObjectMeta{Namespace: testNamespace, Name: testPrName}}
+					testSapr := &serviceaccountv2.ServiceAccountProducer{Namespace: testNamespace, Name: testPrName}
 					expectClientGetProducer(sClient, testSapr, nil)
 					expectClientErrorStatusSare(t, sClient)
 					return sClient, testSapr
@@ -1299,7 +1325,7 @@ func TestController_reconcileDelete(t *testing.T) {
 					return mockProducerFactory(t, sapr, false, assert.AnError, nil, nil)
 				},
 			},
-			wantErr: func(t assert.TestingT, err error, i ...interface{}) bool {
+			wantErr: func(t assert.TestingT, err error, i ...any) bool {
 				return assert.ErrorContains(t, err, "failed to check if service account \"grafana\" exists at producer \"prometheus\":")
 			},
 		},
@@ -1311,7 +1337,7 @@ func TestController_reconcileDelete(t *testing.T) {
 			fields: fields{
 				client: func(t *testing.T) (client.Client, *serviceaccountv2.ServiceAccountProducer) {
 					sClient := newMockK8sClient(t)
-					testSapr := &serviceaccountv2.ServiceAccountProducer{ObjectMeta: metav1.ObjectMeta{Namespace: testNamespace, Name: testPrName}}
+					testSapr := &serviceaccountv2.ServiceAccountProducer{Namespace: testNamespace, Name: testPrName}
 
 					expectClientGetProducer(sClient, testSapr, nil)
 					expectClientEmptyFinalizerSare(t, sClient, nil)
@@ -1332,7 +1358,7 @@ func TestController_reconcileDelete(t *testing.T) {
 			fields: fields{
 				client: func(t *testing.T) (client.Client, *serviceaccountv2.ServiceAccountProducer) {
 					sClient := newMockK8sClient(t)
-					testSapr := &serviceaccountv2.ServiceAccountProducer{ObjectMeta: metav1.ObjectMeta{Namespace: testNamespace, Name: testPrName}}
+					testSapr := &serviceaccountv2.ServiceAccountProducer{Namespace: testNamespace, Name: testPrName}
 					expectClientGetProducer(sClient, testSapr, nil)
 					expectClientErrorStatusSare(t, sClient)
 
@@ -1342,7 +1368,7 @@ func TestController_reconcileDelete(t *testing.T) {
 					return mockProducerFactory(t, sapr, true, nil, assert.AnError, nil)
 				},
 			},
-			wantErr: func(t assert.TestingT, err error, i ...interface{}) bool {
+			wantErr: func(t assert.TestingT, err error, i ...any) bool {
 				return assert.ErrorContains(t, err, "failed to delete service account \"grafana\" at producer \"prometheus\":")
 			},
 		},
@@ -1354,7 +1380,7 @@ func TestController_reconcileDelete(t *testing.T) {
 			fields: fields{
 				client: func(t *testing.T) (client.Client, *serviceaccountv2.ServiceAccountProducer) {
 					sClient := newMockK8sClient(t)
-					testSapr := &serviceaccountv2.ServiceAccountProducer{ObjectMeta: metav1.ObjectMeta{Namespace: testNamespace, Name: testPrName}}
+					testSapr := &serviceaccountv2.ServiceAccountProducer{Namespace: testNamespace, Name: testPrName}
 					expectClientGetProducer(sClient, testSapr, nil)
 					expectClientPatchStatus(t, sClient, assert.AnError)
 					expectClientEmptyFinalizerSare(t, sClient, nil)
@@ -1375,7 +1401,6 @@ func TestController_reconcileDelete(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			c := &Controller{}
 			sapr := &serviceaccountv2.ServiceAccountProducer{}
-			ctx := context.Background()
 			if tt.fields.client != nil {
 				c.client, sapr = tt.fields.client(t)
 			}
@@ -1384,6 +1409,9 @@ func TestController_reconcileDelete(t *testing.T) {
 			}
 			if tt.fields.eventRecorder != nil {
 				c.eventRecorder = tt.fields.eventRecorder(t)
+			}
+			if tt.fields.secretManager != nil {
+				c.secretManager = tt.fields.secretManager(t)
 			}
 
 			c.operatorConfig = &config.OperatorConfig{DeletionTimeout: time.Minute}
@@ -1396,7 +1424,7 @@ func TestController_reconcileDelete(t *testing.T) {
 				sare = tt.args.sare.DeepCopy()
 			}
 
-			tt.wantErr(t, c.reconcileDelete(ctx, sare), fmt.Sprintf("reconcileDelete(%v, %v)", ctx, tt.args.sare))
+			tt.wantErr(t, c.reconcileDelete(t.Context(), sare), fmt.Sprintf("reconcileDelete(t.Context(), %v)", tt.args.sare))
 		})
 	}
 }
@@ -1540,7 +1568,7 @@ func Test_namespacedName_returnsCompoundName(t *testing.T) {
 func TestController_removeFinalizer(t *testing.T) {
 	t.Run("should return when finalizer is already removed", func(t *testing.T) {
 		// given
-		sare := &serviceaccountv2.ServiceAccountRequest{ObjectMeta: metav1.ObjectMeta{Finalizers: nil}}
+		sare := &serviceaccountv2.ServiceAccountRequest{Finalizers: nil}
 		fakeClient := fake.NewClientBuilder().WithInterceptorFuncs(
 			interceptor.Funcs{Update: func(ctx context.Context, client client.WithWatch, obj client.Object, opts ...client.UpdateOption) error {
 				assert.Fail(t, "should not be called")
@@ -1559,7 +1587,7 @@ func TestController_removeFinalizer(t *testing.T) {
 
 func createTestSare() *serviceaccountv2.ServiceAccountRequest {
 	return &serviceaccountv2.ServiceAccountRequest{
-		ObjectMeta: metav1.ObjectMeta{Name: "grafana-to-prometheus", Namespace: "ecosystem"},
+		Name: "grafana-to-prometheus", Namespace: "ecosystem",
 		Spec: serviceaccountv2.ServiceAccountRequestSpec{
 			Consumer:     "grafana",
 			ConsumerType: serviceaccountv2.DoguConsumerType,
@@ -1571,7 +1599,7 @@ func createTestSare() *serviceaccountv2.ServiceAccountRequest {
 
 func createTestSapr() *serviceaccountv2.ServiceAccountProducer {
 	return &serviceaccountv2.ServiceAccountProducer{
-		ObjectMeta: metav1.ObjectMeta{Name: "prometheus", Namespace: "ecosystem"},
+		Name: "prometheus", Namespace: "ecosystem",
 		Spec: serviceaccountv2.ServiceAccountProducerSpec{
 			Producer: "prometheus",
 			HTTP: &serviceaccountv2.HTTPProducer{
@@ -1614,15 +1642,15 @@ func TestController_rotateSaSecretFunc(t *testing.T) {
 			constructorFn: func(t *testing.T) *Controller {
 				secretMock := newMockSecretManager(t)
 				secretMock.EXPECT().Exists(t.Context(), &serviceaccountv2.ServiceAccountRequest{
-					ObjectMeta: metav1.ObjectMeta{Name: "grafana-to-prometheus", Namespace: "ecosystem"},
+					Name: "grafana-to-prometheus", Namespace: "ecosystem",
 				}).Return(false, "grafana-to-prometheus-sa-secret", assert.AnError)
 				return &Controller{secretManager: secretMock}
 			},
 			sare: &serviceaccountv2.ServiceAccountRequest{
-				ObjectMeta: metav1.ObjectMeta{Name: "grafana-to-prometheus", Namespace: "ecosystem"},
+				Name: "grafana-to-prometheus", Namespace: "ecosystem",
 			},
 			wantStatus: 1,
-			wantErr: func(t assert.TestingT, err error, i ...interface{}) bool {
+			wantErr: func(t assert.TestingT, err error, i ...any) bool {
 				return assert.ErrorIs(t, err, assert.AnError, i) &&
 					assert.ErrorContains(t, err, "failed to check if secret \"grafana-to-prometheus-sa-secret\" exists for service account request \"grafana-to-prometheus\" during rotation")
 			},
@@ -1632,12 +1660,12 @@ func TestController_rotateSaSecretFunc(t *testing.T) {
 			constructorFn: func(t *testing.T) *Controller {
 				secretMock := newMockSecretManager(t)
 				secretMock.EXPECT().Exists(t.Context(), &serviceaccountv2.ServiceAccountRequest{
-					ObjectMeta: metav1.ObjectMeta{Name: "grafana-to-prometheus", Namespace: "ecosystem"},
+					Name: "grafana-to-prometheus", Namespace: "ecosystem",
 				}).Return(false, "grafana-to-prometheus-sa-secret", nil)
 				return &Controller{secretManager: secretMock}
 			},
 			sare: &serviceaccountv2.ServiceAccountRequest{
-				ObjectMeta: metav1.ObjectMeta{Name: "grafana-to-prometheus", Namespace: "ecosystem"},
+				Name: "grafana-to-prometheus", Namespace: "ecosystem",
 			},
 			wantStatus: 0,
 			wantErr:    assert.NoError,
@@ -1647,7 +1675,7 @@ func TestController_rotateSaSecretFunc(t *testing.T) {
 			constructorFn: func(t *testing.T) *Controller {
 				secretMock := newMockSecretManager(t)
 				secretMock.EXPECT().Exists(t.Context(), &serviceaccountv2.ServiceAccountRequest{
-					ObjectMeta: metav1.ObjectMeta{Name: "grafana-to-prometheus", Namespace: "ecosystem"},
+					Name: "grafana-to-prometheus", Namespace: "ecosystem",
 				}).Return(true, "grafana-to-prometheus-sa-secret", nil)
 				secretMock.EXPECT().Delete(t.Context(), mock.Anything).
 					Return(assert.AnError)
@@ -1663,10 +1691,10 @@ func TestController_rotateSaSecretFunc(t *testing.T) {
 				}
 			},
 			sare: &serviceaccountv2.ServiceAccountRequest{
-				ObjectMeta: metav1.ObjectMeta{Name: "grafana-to-prometheus", Namespace: "ecosystem"},
+				Name: "grafana-to-prometheus", Namespace: "ecosystem",
 			},
 			wantStatus: 1,
-			wantErr: func(t assert.TestingT, err error, i ...interface{}) bool {
+			wantErr: func(t assert.TestingT, err error, i ...any) bool {
 				return assert.ErrorIs(t, err, assert.AnError, i) &&
 					assert.ErrorContains(t, err, "failed to delete secret \"grafana-to-prometheus-sa-secret\" for service account request \"grafana-to-prometheus\" during rotation")
 			},
@@ -1676,7 +1704,7 @@ func TestController_rotateSaSecretFunc(t *testing.T) {
 			constructorFn: func(t *testing.T) *Controller {
 				secretMock := newMockSecretManager(t)
 				secretMock.EXPECT().Exists(t.Context(), &serviceaccountv2.ServiceAccountRequest{
-					ObjectMeta: metav1.ObjectMeta{Name: "grafana-to-prometheus", Namespace: "ecosystem"},
+					Name: "grafana-to-prometheus", Namespace: "ecosystem",
 				}).Return(true, "grafana-to-prometheus-sa-secret", nil)
 				secretMock.EXPECT().Delete(t.Context(), mock.Anything).
 					Return(nil)
@@ -1692,7 +1720,7 @@ func TestController_rotateSaSecretFunc(t *testing.T) {
 				}
 			},
 			sare: &serviceaccountv2.ServiceAccountRequest{
-				ObjectMeta: metav1.ObjectMeta{Name: "grafana-to-prometheus", Namespace: "ecosystem"},
+				Name: "grafana-to-prometheus", Namespace: "ecosystem",
 			},
 			wantStatus: 0,
 			wantErr:    assert.NoError,

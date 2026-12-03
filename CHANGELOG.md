@@ -5,6 +5,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+### Added
+- Annotation `k8s.cloudogu.com/deletion-policy=keep-service-account` on SAREs prevents deletion of the service-account in the producer.
+
+### Fixed
+- A bug where a producer API returned a >=400 HTTP error code but the ServiceAccountProducer-CR was still ready.
 
 ## [v1.1.0] - 2026-11-04
 ### Added

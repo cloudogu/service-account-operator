@@ -145,16 +145,30 @@ func TestHTTPClient_CreateOrUpdate(t *testing.T) {
 }
 
 func TestHTTPClient_Ready(t *testing.T) {
-	t.Run("should send HEAD with api key and succeed on any non-5xx HTTP response", func(t *testing.T) {
+	t.Run("should send HEAD with api key and succeed on any < 4xx HTTP response", func(t *testing.T) {
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			assert.Equal(t, http.MethodHead, r.Method)
 			assert.Equal(t, "test-api-key", r.Header.Get(apiKeyHeader))
-			w.WriteHeader(http.StatusMethodNotAllowed) // any non-5xx response counts as reachable
+			w.WriteHeader(http.StatusOK) // any >= 4xx response counts as reachable
 		}))
 		defer server.Close()
 
 		client := NewHTTPClient(server.URL, "test-api-key")
 		require.NoError(t, client.Ready(testCtx))
+	})
+	t.Run("should send HEAD with api key and error on any >= 4xx HTTP response", func(t *testing.T) {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			assert.Equal(t, http.MethodHead, r.Method)
+			assert.Equal(t, "test-api-key", r.Header.Get(apiKeyHeader))
+			w.WriteHeader(http.StatusMethodNotAllowed) // any >= 4xx response counts as reachable
+		}))
+		defer server.Close()
+
+		client := NewHTTPClient(server.URL, "test-api-key")
+		actualErr := client.Ready(testCtx)
+
+		require.Error(t, actualErr)
+		assert.ErrorContains(t, actualErr, "405")
 	})
 
 	t.Run("should return error when endpoint is unreachable", func(t *testing.T) {
