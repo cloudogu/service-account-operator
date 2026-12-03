@@ -4,7 +4,7 @@ go 1.27.3
 
 require (
 	github.com/adhocore/gronx v1.20.5
-	github.com/cloudogu/k8s-serviceaccount-lib/v2 v2.0.1
+	github.com/cloudogu/k8s-serviceaccount-lib/v2 v2.1.0
 	github.com/go-logr/logr v1.4.4
 	github.com/stretchr/testify v1.12.1
 	go.uber.org/zap v1.28.0
